@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tres en Raya - Sugeridor de Jugada</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 780px;
+      margin: 24px auto;
+      padding: 0 16px;
+      background: #faf6f0;
+      color: #222;
+    }
+    .tablero {
+      display: grid;
+      grid-template-columns: repeat(3, 90px);
+      gap: 8px;
+      margin: 16px 0;
+    }
+    .casilla {
+      width: 90px;
+      height: 90px;
+      font-size: 32px;
+      font-weight: bold;
+      cursor: pointer;
+      background: #fff;
+      border: 2px solid #444;
+    }
+    .sugerida {
+      background: #fff3b0;
+      border-color: #b58900;
+    }
+    .panel {
+      background: #fff;
+      border: 1px solid #ccc;
+      padding: 12px 16px;
+      margin-bottom: 12px;
+      border-radius: 6px;
+    }
+    .aviso-error {
+      background: #ffe0e0;
+      border: 1px solid #c00;
+      color: #900;
+      padding: 10px 14px;
+      border-radius: 6px;
+      margin: 10px 0;
+      display: none;
+    }
+    button, select, input {
+      padding: 6px 10px;
+      margin: 4px 2px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Tres en Raya con Sugeridor de Jugada</h1>
+
+  <!-- PARTE 1: ENTRADA -->
+  <div class="panel">
+    <h2>1. Entrada (¿Con qué trabaja la aplicación?)</h2>
+    <p>Haz clic en una casilla del tablero para jugar tu ficha (<strong>X</strong>) o escribe una casilla (1 a 9) y pulsa "Jugar casilla".</p>
+    <label for="casillaInput">Casilla (1-9):</label>
+    <input id="casillaInput" type="text" placeholder="Ej: 5" style="width: 70px;" />
+    <button onclick="jugarDesdeInput()">Jugar casilla</button>
+    <button onclick="reiniciarJuego()">Reiniciar tablero</button>
+
+    <label for="modoRegla" style="margin-left: 12px;">Prioridad de sugerencia:</label>
+    <select id="modoRegla" onchange="actualizarSugerencia()">
+      <option value="ataque_primero">1. Ganar / 2. Bloquear / 3. Centro</option>
+      <option value="defensa_primero">1. Bloquear / 2. Ganar / 3. Centro</option>
+    </select>
+
+    <div id="avisoError" class="aviso-error"></div>
+    <div id="tablero" class="tablero"></div>
+    <p><strong>Entrada actual:</strong> <span id="textoEntrada">Tablero vacío (turno de X)</span></p>
+  </div>
+
+  <!-- PARTE 2: SUGERENCIA -->
+  <div class="panel">
+    <h2>2. Sugerencia (¿Qué propone?)</h2>
+    <p id="textoSugerencia">Juega en la casilla 5 (centro).</p>
+  </div>
+
+  <!-- PARTE 3: POR QUÉ -->
+  <div class="panel">
+    <h2>3. Por qué (¿Qué miró para proponerlo?)</h2>
+    <p id="textoPorQue">La casilla 5 está libre y ocupa el centro del tablero con la regla actual.</p>
+  </div>
+
+  <!-- PARTE 4: LÍMITE Y QUIÉN DECIDE -->
+  <div class="panel">
+    <h2>4. Límite y quién decide (¿Qué no sabe y quién decide al final?)</h2>
+    <p id="textoLimite">
+      Límite: Solo evalúo el turno inmediato según las casillas actuales; no sé cómo pensará o cambiará el jugador rival en los próximos turnos ni uso datos reales.
+      Quién decide: Tú decides en qué casilla poner tu ficha; puedes seguir la sugerencia o elegir otra casilla libre.
+    </p>
+  </div>
+
+  <script>
+    let tablero = Array(9).fill("");
+    let ultimaAccion = "Tablero inicial (turno de X)";
+
+    const lineasGanadoras = [
+      [0,1,2], [3,4,5], [6,7,8],
+      [0,3,6], [1,4,7], [2,5,8],
+      [0,4,8], [2,4,6]
+    ];
+
+    function mostrarError(mensaje) {
+      const box = document.getElementById("avisoError");
+      box.style.display = "block";
+      box.textContent = mensaje;
+      document.getElementById("textoSugerencia").textContent = "Sin sugerencia por entrada inválida.";
+    }
+
+    function limpiarError() {
+      const box = document.getElementById("avisoError");
+      box.style.display = "none";
+      box.textContent = "";
+    }
+
+    function buscarLineaCasiCompleta(ficha, tableroActual) {
+      for (const linea of lineasGanadoras) {
+        const valores = linea.map(i => tableroActual[i]);
+        const cuentaFicha = valores.filter(v => v === ficha).length;
+        const vacios = linea.filter(i => tableroActual[i] === "");
+        if (cuentaFicha === 2 && vacios.length === 1) {
+          return { casilla: vacios[0], linea };
+        }
+      }
+      return null;
+    }
+
+    function calcularSugerencia() {
+      const libres = tablero.map((v, i) => v === "" ? i : -1).filter(i => i !== -1);
+      if (libres.length === 0) {
+        return {
+          casilla: null,
+          sugerencia: "No hay más movimientos disponibles (tablero lleno).",
+          porQue: "Todas las casillas de la 1 a la 9 ya están ocupadas."
+        };
+      }
+
+      const modo = document.getElementById("modoRegla").value;
+      const ganarX = buscarLineaCasiCompleta("X", tablero);
+      const bloquearO = buscarLineaCasiCompleta("O", tablero);
+
+      if (modo === "ataque_primero") {
+        if (ganarX) {
+          return {
+            casilla: ganarX.casilla,
+            sugerencia: `Juega en la casilla ${ganarX.casilla + 1}.`,
+            porQue: `Tienes dos 'X' en la línea [${ganarX.linea.map(n => n + 1).join(", ")}] y la casilla ${ganarX.casilla + 1} está libre para completar tres en línea.`
+          };
+        }
+        if (bloquearO) {
+          return {
+            casilla: bloquearO.casilla,
+            sugerencia: `Juega en la casilla ${bloquearO.casilla + 1}.`,
+            porQue: `'O' tiene dos fichas en la línea [${bloquearO.linea.map(n => n + 1).join(", ")}]; jugar en ${bloquearO.casilla + 1} bloquea su victoria.`
+          };
+        }
+      } else {
+        if (bloquearO) {
+          return {
+            casilla: bloquearO.casilla,
+            sugerencia: `Juega en la casilla ${bloquearO.casilla + 1}.`,
+            porQue: `(Modo defensa primero) 'O' tiene dos fichas en [${bloquearO.linea.map(n => n + 1).join(", ")}]; priorizo bloquear en la casilla ${bloquearO.casilla + 1}.`
+          };
+        }
+        if (ganarX) {
+          return {
+            casilla: ganarX.casilla,
+            sugerencia: `Juega en la casilla ${ganarX.casilla + 1}.`,
+            porQue: `(Modo defensa primero) No hay amenaza urgente de 'O', y tienes dos 'X' en [${ganarX.linea.map(n => n + 1).join(", ")}] para ganar en la ${ganarX.casilla + 1}.`
+          };
+        }
+      }
+
+      if (tablero[4] === "") {
+        return {
+          casilla: 4,
+          sugerencia: "Juega en la casilla 5 (centro).",
+          porQue: "No hay línea inmediata para ganar o bloquear; la casilla 5 está libre y conecta filas, columnas y diagonales."
+        };
+      }
+
+      const primeraLibre = libres[0];
+      return {
+        casilla: primeraLibre,
+        sugerencia: `Juega en la casilla ${primeraLibre + 1}.`,
+        porQue: `No hay jugada ganadora, bloqueo urgente ni centro libre; elijo la primera casilla disponible (${primeraLibre + 1}).`
+      };
+    }
+
+    function jugarCasilla(indice) {
+      limpiarError();
+      if (typeof indice !== "number" || isNaN(indice) || indice < 0 || indice > 8) {
+        mostrarError("Entrada inválida: escribe un número entero del 1 al 9. No se da sugerencia.");
+        return;
+      }
+      if (tablero[indice] !== "") {
+        mostrarError(`Entrada inválida: la casilla ${indice + 1} ya está ocupada. Elige una casilla vacía.`);
+        return;
+      }
+
+      tablero[indice] = "X";
+      ultimaAccion = `Pusiste 'X' en la casilla ${indice + 1}`;
+
+      // Respuesta sencilla de 'O' en la primera casilla libre distinta
+      const libres = tablero.map((v, i) => v === "" ? i : -1).filter(i => i !== -1);
+      if (libres.length > 0) {
+        const rivalIdx = libres[0];
+        tablero[rivalIdx] = "O";
+        ultimaAccion += `; luego 'O' ocupó la casilla ${rivalIdx + 1}`;
+      }
+
+      renderizar();
+    }
+
+    function jugarDesdeInput() {
+      const raw = document.getElementById("casillaInput").value.trim();
+      if (raw === "") {
+        mostrarError("Entrada inválida: el campo está vacío. Escribe un número del 1 al 9.");
+        return;
+      }
+      if (!/^-?\d+$/.test(raw)) {
+        mostrarError(`Entrada inválida: "${raw}" no es un número entero válido del 1 al 9.`);
+        return;
+      }
+      const num = parseInt(raw, 10);
+      jugarCasilla(num - 1);
+    }
+
+    function reiniciarJuego() {
+      tablero = Array(9).fill("");
+      ultimaAccion = "Tablero reiniciado (turno de X)";
+      limpiarError();
+      renderizar();
+    }
+
+    function actualizarSugerencia() {
+      limpiarError();
+      renderizar();
+    }
+
+    function renderizar() {
+      const info = calcularSugerencia();
+      document.getElementById("textoEntrada").textContent =
+        `${ultimaAccion}. Tablero: [${tablero.map((v, i) => v || (i + 1) + ":vacía").join(" | ")}]`;
+      document.getElementById("textoSugerencia").textContent = info.sugerencia;
+      document.getElementById("textoPorQue").textContent = info.porQue;
+
+      const cont = document.getElementById("tablero");
+      cont.innerHTML = "";
+      tablero.forEach((valor, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "casilla" + (info.casilla === idx ? " sugerida" : "");
+        btn.textContent = valor || (idx + 1);
+        btn.onclick = () => jugarCasilla(idx);
+        cont.appendChild(btn);
+      });
+    }
+
+    renderizar();
+  </script>
+</body>
+</html>
